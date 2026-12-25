@@ -1,0 +1,284 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2937">
+<title>作业截止时间统计器</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --card:#ffffff; --ink:#1f2937; --sub:#6b7280;
+    --line:#e5e7eb; --red:#dc2626; --red-bg:#fef2f2; --red-line:#fecaca;
+    --ok:#2563eb; --mute:#9ca3af;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
+  body{padding-bottom:calc(24px + env(safe-area-inset-bottom));}
+  header{position:sticky; top:0; z-index:10; background:#fff;
+    border-bottom:1px solid var(--line); padding:12px 16px calc(10px + env(safe-area-inset-top));
+    display:flex; align-items:center; justify-content:space-between; gap:8px;}
+  header h1{font-size:17px; margin:0; font-weight:700; letter-spacing:.5px;}
+  .h-right{display:flex; gap:8px; align-items:center;}
+  button{font-family:inherit; font-size:14px; border-radius:10px; border:1px solid transparent;
+    cursor:pointer; padding:9px 12px; line-height:1;}
+  button:active{transform:scale(.97);}
+  .btn-main{background:#2563eb; color:#fff; font-weight:600;}
+  .btn-ghost{background:#fff; color:#374151; border-color:var(--line);}
+  .summary{margin:12px 16px 0; color:var(--sub); font-size:13px; line-height:1.7;}
+  .summary b{color:var(--ink);}
+  .summary .warn{color:var(--red); font-weight:600;}
+  .list{padding:10px 16px 0; display:flex; flex-direction:column; gap:10px;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:14px;
+    padding:14px; position:relative;}
+  .card.urgent{background:var(--red-bg); border-color:var(--red-line);}
+  .card.done{background:#fafafa; border-color:#eee;}
+  .card.done .name{color:var(--mute); text-decoration:line-through;}
+  .card.done .left{color:var(--mute);}
+  .name{font-size:15px; font-weight:600; display:flex; align-items:center; gap:6px; word-break:break-all;}
+  .left{font-size:14px; margin-top:6px; color:#374151; font-variant-numeric:tabular-nums;}
+  .due{font-size:12px; color:var(--sub); margin-top:4px;}
+  .badge{font-size:11px; font-weight:700; color:#fff; background:var(--red);
+    border-radius:999px; padding:2px 7px; flex:0 0 auto;}
+  .badge.gray{background:#9ca3af;}
+  .card .del{position:absolute; right:10px; top:10px; font-size:12px; color:#9ca3af;
+    border:0; background:transparent; padding:4px 6px;}
+  .empty{padding:40px 16px; text-align:center; color:var(--mute); font-size:14px;}
+
+  /* 弹层 */
+  .mask{position:fixed; inset:0; background:rgba(0,0,0,.45); display:none;
+    align-items:flex-end; z-index:50;}
+  .mask.show{display:flex;}
+  .sheet{background:#fff; width:100%; border-radius:18px 18px 0 0;
+    padding:16px 16px calc(18px + env(safe-area-inset-bottom));
+    animation:up .18s ease-out;}
+  @keyframes up{from{transform:translateY(18px); opacity:.6} to{transform:none; opacity:1}}
+  .sheet h2{font-size:16px; margin:0 0 12px;}
+  .field{margin-bottom:12px;}
+  .field label{display:block; font-size:12px; color:var(--sub); margin-bottom:6px;}
+  .field input{width:100%; font-family:inherit; font-size:16px; padding:11px 12px;
+    border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink);}
+  .field input:focus{outline:none; border-color:#2563eb; box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+  .row{display:flex; gap:10px;}
+  .row .field{flex:1;}
+  .sheet-btns{display:flex; gap:10px; margin-top:4px;}
+  .sheet-btns button{flex:1; padding:12px;}
+  .hint{font-size:12px; color:var(--sub); line-height:1.7; margin:2px 16px 0;}
+</style>
+</head>
+<body>
+<header>
+  <h1>作业截止倒计时</h1>
+  <div class="h-right">
+    <button class="btn-ghost" id="btnTest">测试提醒</button>
+    <button class="btn-main" id="btnAdd">＋ 添加</button>
+  </div>
+</header>
+
+<div class="summary" id="summary"></div>
+<div class="list" id="list"></div>
+<div class="empty" id="empty" style="display:none">还没有作业，点右上角「＋ 添加」记一条</div>
+<p class="hint">按剩余时间升序排列 · 剩余不足 24 小时的标红提醒 · 已截止的置灰沉底<br>数据保存在本机浏览器（localStorage），换设备或清缓存会丢</p>
+
+<div class="mask" id="mask">
+  <div class="sheet">
+    <h2 id="sheetTitle">添加作业</h2>
+    <div class="field">
+      <label>作业名称</label>
+      <input id="fName" type="text" placeholder="例如：Python 实验六报告">
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>截止日期</label>
+        <input id="fDate" type="date">
+      </div>
+      <div class="field">
+        <label>几点截止</label>
+        <input id="fTime" type="time" value="23:59">
+      </div>
+    </div>
+    <div class="field">
+      <label>备注（可选）</label>
+      <input id="fNote" type="text" placeholder="例如：交到学习通 / 纸质版">
+    </div>
+    <div class="sheet-btns">
+      <button class="btn-ghost" id="btnCancel">取消</button>
+      <button class="btn-main" id="btnSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var KEY = 'homework_deadline_v1';
+  var MS_HOUR = 3600000;
+
+  // ---------- 存储 ----------
+  function load(){
+    try{
+      var raw = localStorage.getItem(KEY);
+      if(raw) return JSON.parse(raw);
+    }catch(e){}
+    return null;
+  }
+  function save(list){
+    try{ localStorage.setItem(KEY, JSON.stringify(list)); }catch(e){}
+  }
+
+  function seedIfEmpty(){
+    var existing = load();
+    if(existing && existing.length) return existing;
+    var now = Date.now();
+    var list = [
+      { id: uid(), name: 'Python 实验六报告', due: new Date(now + 6*MS_HOUR).toISOString(), note: '交到学习通', demo: true },
+      { id: uid(), name: '英语 Unit 5 练习', due: new Date(now + 3*24*MS_HOUR + 4*MS_HOUR).toISOString(), note: '', demo: true },
+      { id: uid(), name: '高数作业第三章', due: new Date(now - 5*MS_HOUR).toISOString(), note: '已过期示例', demo: true }
+    ];
+    save(list);
+    return list;
+  }
+  function uid(){ return 'h' + Math.random().toString(36).slice(2, 9); }
+
+  // ---------- 工具 ----------
+  function pad(n){ return n < 10 ? '0' + n : '' + n; }
+  function fmt(iso){
+    var d = new Date(iso);
+    return d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate())
+         + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function remainText(ms){
+    if(ms <= 0) return '已截止';
+    var totalMin = Math.floor(ms / 60000);
+    var d = Math.floor(totalMin / 1440);
+    var h = Math.floor((totalMin % 1440) / 60);
+    var m = totalMin % 60;
+    if(d > 0) return '还剩 ' + d + ' 天 ' + h + ' 小时 ' + m + ' 分钟';
+    if(h > 0) return '还剩 ' + h + ' 小时 ' + m + ' 分钟';
+    return '还剩 ' + m + ' 分钟';
+  }
+
+  // ---------- 渲染 ----------
+  var state = [];
+  var listEl = document.getElementById('list');
+  var emptyEl = document.getElementById('empty');
+  var sumEl = document.getElementById('summary');
+
+  function render(){
+    var now = Date.now();
+    state.sort(function(a,b){ return new Date(a.due) - new Date(b.due); });
+
+    var urgentN = 0, openN = 0, doneN = 0;
+    listEl.innerHTML = '';
+    state.forEach(function(it){
+      var ms = new Date(it.due) - now;
+      var urgent = ms > 0 && ms < 24*MS_HOUR;
+      var done = ms <= 0;
+      if(done) doneN++; else { openN++; if(urgent) urgentN++; }
+
+      var card = document.createElement('div');
+      card.className = 'card' + (urgent ? ' urgent' : '') + (done ? ' done' : '');
+
+      var name = document.createElement('div');
+      name.className = 'name';
+      var nm = document.createElement('span');
+      nm.textContent = it.name;
+      name.appendChild(nm);
+      if(urgent){
+        var b = document.createElement('span');
+        b.className = 'badge'; b.textContent = '紧急';
+        name.appendChild(b);
+      }
+      if(done){
+        var g = document.createElement('span');
+        g.className = 'badge gray'; g.textContent = '已截止';
+        name.appendChild(g);
+      }
+      card.appendChild(name);
+
+      var left = document.createElement('div');
+      left.className = 'left';
+      left.textContent = remainText(ms);
+      card.appendChild(left);
+
+      var due = document.createElement('div');
+      due.className = 'due';
+      due.textContent = '截止 ' + fmt(it.due) + (it.note ? ' · ' + it.note : '');
+      card.appendChild(due);
+
+      var del = document.createElement('button');
+      del.className = 'del'; del.textContent = '删除';
+      del.addEventListener('click', function(){ removeItem(it.id); });
+      card.appendChild(del);
+
+      listEl.appendChild(card);
+    });
+
+    emptyEl.style.display = state.length ? 'none' : 'block';
+    sumEl.innerHTML = state.length
+      ? '共 <b>' + state.length + '</b> 条作业，未完成 <b>' + openN + '</b> 条'
+        + (urgentN ? '，其中 <span class="warn">' + urgentN + ' 条不足 24 小时</span>' : '')
+        + (doneN ? '，已截止 ' + doneN + ' 条' : '')
+      : '';
+  }
+
+  function removeItem(id){
+    state = state.filter(function(x){ return x.id !== id; });
+    save(state); render();
+  }
+
+  // ---------- 弹层 ----------
+  var mask = document.getElementById('mask');
+  var fName = document.getElementById('fName');
+  var fDate = document.getElementById('fDate');
+  var fTime = document.getElementById('fTime');
+  var fNote = document.getElementById('fNote');
+
+  function openSheet(){
+    fName.value = ''; fNote.value = '';
+    var d = new Date(Date.now() + 24*MS_HOUR);
+    fDate.value = d.getFullYear() + '-' + pad(d.getMonth()+1) + '-' + pad(d.getDate());
+    fTime.value = '23:59';
+    mask.classList.add('show');
+    setTimeout(function(){ fName.focus(); }, 60);
+  }
+  function closeSheet(){ mask.classList.remove('show'); }
+
+  document.getElementById('btnAdd').addEventListener('click', openSheet);
+  document.getElementById('btnCancel').addEventListener('click', closeSheet);
+  mask.addEventListener('click', function(e){ if(e.target === mask) closeSheet(); });
+
+  document.getElementById('btnSave').addEventListener('click', function(){
+    var name = fName.value.trim();
+    if(!name){ fName.focus(); return; }
+    if(!fDate.value){ fDate.focus(); return; }
+    var due = new Date(fDate.value + 'T' + (fTime.value || '23:59') + ':00');
+    if(isNaN(due.getTime())) return;
+    state.push({ id: uid(), name: name, due: due.toISOString(), note: fNote.value.trim() });
+    save(state); render(); closeSheet();
+  });
+
+  // 测试提醒：把一条示例作业的截止时间挪到 3 小时后，直接看到红色状态
+  document.getElementById('btnTest').addEventListener('click', function(){
+    state.push({
+      id: uid(),
+      name: '［测试］明天上午要交的实验报告',
+      due: new Date(Date.now() + 3*MS_HOUR).toISOString(),
+      note: '测试用，可删除'
+    });
+    save(state); render();
+  });
+
+  // ---------- 启动 ----------
+  state = seedIfEmpty();
+  render();
+  setInterval(render, 60000);   // 每分钟刷新剩余时间
+  document.addEventListener('visibilitychange', function(){
+    if(!document.hidden) render();
+  });
+})();
+</script>
+</body>
+</html>
+
